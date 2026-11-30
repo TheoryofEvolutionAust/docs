@@ -52,9 +52,34 @@ Each result carries **the vehicle's brand**, so fetching all brands and splittin
 
 Lists the extra-hire items available for a quote (`sAvailabilityRef`) or an existing booking (`BookingReference`). THL notes all extras available in the B2B channel can be booked via OTA. Pairs with `VehAddExtra` to attach extras to a booking post-creation.
 
+<Warning>
+  **The request shape is a silent trap (confirmed on sandbox, 2026-11-30).** A malformed request does **not** error — THL returns a well-formed but **empty** `<ConfigurationProducts>` shell (`<Insurance/><ExtraHireItems/>…`), which looks exactly like "this vehicle has no extras". Three things must all be right or the menu comes back blank:
+
+  1. **Double-wrap the operation element.** An outer `<THL_getExtraHireItems xmlns="http://www.thlrentals.com/Aurora/OTA">` carrying the namespace, wrapping an inner `<THL_getExtraHireItems Target="…" Version="1" MaxResponses="…" TimeStamp="…">` carrying the attributes — the same outer/inner pattern as `VehRes`'s `<VehRes><OTA_VehResRQ>`, except here **both elements share the name**. A single flat element returns the empty shell.
+  2. **Include a `<POS>` block** — `<POS><Source ISOCountry="AU"><RequestorID Type="22"/></Source></POS>`. Omitting it returns the empty shell.
+  3. **Key by the `AvailableVehicleId` GUID, inside `<sAvailabilityRef>`.** The quote-phase key is the per-vehicle `AvailableVehicleId` from `VehAvailRate` (THL's Response Parameter Library: *"the AvailableVehicleId … needs to be included when … requesting extra hire items"*) — carried in the `<sAvailabilityRef>` element (same identifier, different element name). The live `VehAvailRate` does **not** emit any separate `sAvailabilityRef` (`<Reference ID=""/>` is blank), so don't look for one. For an already-made booking, use `<BookingReference>` (the `ConfID`) instead — both keys return the same menu.
+</Warning>
+
+**Sample request (what actually works on sandbox):**
+
+```xml
+<THL_getExtraHireItems xmlns="http://www.thlrentals.com/Aurora/OTA">
+  <THL_getExtraHireItems Target="Test" Version="1" TimeStamp="2026-11-30T12:00:00Z">
+    <sAvailabilityRef>61d5188f-18a6-460e-b9d1-8dcbb3d528ad</sAvailabilityRef>
+    <POS><Source ISOCountry="AU"><RequestorID Type="22"/></Source></POS>
+  </THL_getExtraHireItems>
+</THL_getExtraHireItems>
+```
+
+**Empty is sometimes correct.** Products are **brand-scoped**: the mainstream brands (maui, Britz, Mighty, Apollo, MightyLITE) carry the Value/Platinum Pack and extras; budget sub-brands (e.g. a `DeLITE` with `Code=""`) carry **none**, so an empty menu for one of those is genuine, not a request bug. When debugging an empty response, re-test against a known-good brand (Maui) before assuming the request is wrong.
+
 ## VehRes — create the reservation (book)
 
 Creates the booking and can **auto-return a confirmation** on create. This is the `book` step.
+
+<Note>
+  **`VehRes(Quote)` returns a LEAN response — a `ConfID`, no price (confirmed on sandbox, 2026-11-30).** A `ReserveType="Quote"` call returns `<Success/>` + `<VehReservation>` with the echoed customer, dates/locations, and a `<ConfID Type="1" ID="XSE230884/1"/>` — but **no `RentalRate`/`VehicleCharge`/`TotalCharge`**. So `createQuote` takes its **price from `VehAvailRate`** (grossed up via the CMS margin, exactly like search) and uses `VehRes(Quote)` only for the `ConfID` (→ `reservationReference`). `ConfID` format: letters + digits + `/` + line, e.g. `XSE230884/1`.
+</Note>
 
 **Payment is agent-on-account** — settled off-API, not captured through the booking call. The API's job is **quote and book only**: there is no Jucy-style Stripe payment link to generate or reconcile. `VehRes` creates the reservation against the agent account; billing happens outside TransportSOA.
 
