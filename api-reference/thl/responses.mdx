@@ -48,9 +48,13 @@ A reservation is created by `VehRes` in one of three statuses (set by `TPA_Exten
 
 | Request value (`ReserveType` / `ModifyType`) | Stored status | Holds | Expires after |
 |---|---|---|---|
-| `Quote` | **Quotation** | the **rate** (not availability) | **168 hours (7 days)** |
+| `Quote` | **Quotation** | the **rate** (not availability) | **~120 hours (5 days)** — sandbox-observed; the PDF states 168h |
 | `Hold` | **Provisional** | rate **+ availability** | **48 hours** |
-| `Book` | **Confirmed** | the booking | — |
+| `Book` | **Confirmed** | the booking | — (`ExpireDate` empties) |
+
+<Note>
+  **Full chain sandbox-confirmed (2026-12-01).** A real end-to-end run — `VehAvailRate → VehRes(Quote) → VehRetRes → VehAddExtra → VehModify(Book) → VehRetRes` — succeeded against staging: the quote came back `Status=Quotation ExpireDate="120 hours"`; `VehAddExtra` repriced (a second `VehicleCharge` line + new `TotalCharge`); `VehModify(Book)` returned `ModifyStatus="Modified"`; the final `VehRetRes` read `Status=Confirmed` with an **empty `ExpireDate`**, the added extra retained. The `ConfID` swap is real: `VehRes`/`VehModify` put the reference in `ID` (`DDN302565/1` or `-1`), `VehRetRes`/`VehAddExtra` in `Type` (`DDN302565-1`, `ID="1"`). ⚠️ `VehModify(Book)`'s response **`Vehicle` block is garbage** (`VehicleCategory="1"`, `Name="V2"`) — ignore it; trust the `ConfID` + `ModifyStatus` only.
+</Note>
 
 - **`VehRetRes`** reports the live `Status` (`Quotation`/`Provisional`/`Confirmed`) and the `ExpireDate` (remaining hold hours).
 - ⚠️ **48-hour cutoff.** THL refuses to **create or edit** any reservation **within 48 hours of pickup** — `VehRes`, `VehModify` and `VehAddExtra` all return *"You cannot create or edit a booking within a 48 hours of booking pick up…"*. Surface it; don't swallow it.
@@ -362,7 +366,7 @@ The `UniqueID` carries the `ConfID` (`Type="NA"`). The `PersonName`→`Surname` 
 | `VehicleCharge` (per product) `Description` / `Amount` | `Lawn Chair` / `16.8` | One per added extra. |
 | `TotalCharge` `RateTotalAmount` / `EstimatedTotalAmount` | `3079` / `3244` | Vehicle total / incl. products. |
 | `TPA_Extensions` `Status` | `Confirmed` | `Quotation`/`Provisional`/`Confirmed`. |
-| `TPA_Extensions` `ExpireDate` | `168 hours` / `48 hours` | Remaining hold (Quotation/Provisional). |
+| `TPA_Extensions` `ExpireDate` | `120 hours` / `48 hours` | Remaining hold; **empties once Confirmed**. Quotation was `120 hours` on sandbox (PDF says 168h). |
 | `VehSegmentInfo` → `LocationDetails` `Address` + `OperationSchedules` | branch address + hours | Depot hours (only source). |
 
 ```xml
@@ -391,7 +395,7 @@ The `UniqueID` carries the `ConfID` (`Type="NA"`). The `PersonName`→`Surname` 
         </VehicleCharges>
         <TotalCharge RateTotalAmount="3079" EstimatedTotalAmount="3244" CurrencyCode="AUD"/>
       </RentalRate>
-      <TPA_Extensions><Package>HIPPIEN</Package><Status>Confirmed</Status><Agent>Demo External Agent</Agent><ExpireDate>168 hours</ExpireDate></TPA_Extensions>
+      <TPA_Extensions><Package>MIGHTYNL</Package><Status>Quotation</Status><Agent>Demo External Agent</Agent><ExpireDate>120 hours</ExpireDate></TPA_Extensions>
     </VehSegmentCore>
   </VehReservation>
 </VehRetResRSCore>

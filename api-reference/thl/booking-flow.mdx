@@ -71,11 +71,11 @@ Lists the extra-hire items available for a quote (`sAvailabilityRef`) or an exis
 </THL_getExtraHireItems>
 ```
 
-**Empty is sometimes correct.** Products are **brand-scoped**: the mainstream brands (maui, Britz, Mighty, Apollo, MightyLITE) carry the Value/Platinum Pack and extras; budget sub-brands (e.g. a `DeLITE` with `Code=""`) carry **none**, so an empty menu for one of those is genuine, not a request bug. When debugging an empty response, re-test against a known-good brand (Maui) before assuming the request is wrong.
+**Empty is sometimes correct — but don't assume it from the vehicle.** An empty `<ConfigurationProducts>` *can* be genuine, but the three request rules above are the far more common cause, so verify the request shape first. **Don't generalize that budget/sub-brand vehicles carry no extras:** a MightyLITE **`DeLITE` (`4YLX`) returned a full menu** — and accepted `DROPANDGOTP` (Drop and Go) via `VehAddExtra` — on sandbox (2026-12-01). When a menu comes back empty, check the double-wrap + `POS` + `AvailableVehicleId` key, then re-test a known-good brand (Maui), before concluding the vehicle genuinely has none.
 
 ## VehRes — create the reservation (quote / hold / book)
 
-Creates a reservation from a **fresh `AvailableVehicleId`** + customer, in the status set by `TPA_Extensions ReserveType` — `Quote` (Quotation, rate held 7 days), `Hold` (Provisional, rate + availability held 48h), or `Book` (Confirmed). `createQuote` uses `ReserveType="Quote"`.
+Creates a reservation from a **fresh `AvailableVehicleId`** + customer, in the status set by `TPA_Extensions ReserveType` — `Quote` (Quotation, rate held **~5 days** — `ExpireDate` was `120 hours` on sandbox; the PDF says 7), `Hold` (Provisional, rate + availability held 48h), or `Book` (Confirmed). `createQuote` uses `ReserveType="Quote"`. The full quote→extras→book chain is **sandbox-confirmed** (see [Calls & responses](/api-reference/thl/responses)).
 
 <Note>
   **`VehRes(Quote)` returns a LEAN response — a `ConfID`, no price (confirmed on sandbox, 2026-11-30).** A `ReserveType="Quote"` call returns `<Success/>` + `<VehReservation>` with the echoed customer, dates/locations, and a `<ConfID Type="1" ID="XSE230884/1"/>` — but **no `RentalRate`/`VehicleCharge`/`TotalCharge`**. So `createQuote` takes its **price from `VehAvailRate`** (grossed up via the CMS margin, exactly like search) and uses `VehRes(Quote)` only for the `ConfID` (→ `reservationReference`). `ConfID` format: letters + digits + `/` + line, e.g. `XSE230884/1`.
