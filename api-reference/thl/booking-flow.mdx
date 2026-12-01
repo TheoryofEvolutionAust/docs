@@ -4,28 +4,28 @@ description: "THL Aurora OTA's vehicle message set — availability, quote, book
 ---
 
 <Note>
-Scoping overview, **not yet confirmed live**. Message names and behaviours are from THL's *OTA Technical Documentation* (13 Aug 2026). Per-field request/response parameter libraries are intentionally **not** transcribed yet — add them per endpoint once the connection is greenlit and we have called staging.
+Conceptual overview of how the THL message set maps onto our contract. For the full **per-field request/response parameter libraries and samples**, see [Calls & responses](/api-reference/thl/responses) — those are transcribed from THL's *API Technical Documentation* so a build shouldn't need the PDF. Search + `VehRes(Quote)` are sandbox-confirmed; book/amend/retrieve shapes are documented, to confirm on staging.
 </Note>
 
-THL uses the standard OpenTravel vehicle message set. Each is a `…RQ`/`…RS` pair in a SOAP body. The flow maps cleanly onto our TransportSOA contract, and is **closer to Jucy than RCM** — the quote is folded into the availability response, with no multi-call chain and no synthetic probe.
+THL uses the standard OpenTravel vehicle message set. Each is a `…RQ`/`…RS` pair in a SOAP body. The flow maps cleanly onto our TransportSOA contract, and search is **closer to Jucy than RCM** — the quote is folded into the availability response, with no multi-call chain and no synthetic probe.
 
 ## The message set, mapped to our contract
 
 | TransportSOA contract | THL Aurora OTA message | Notes |
 |---|---|---|
 | `getAvailabilityByCriteria` | **`VehAvailRate`** (`OTA_VehAvailRateRQ/RS`) | Availability **and** rates in one response. |
-| `createQuote` | **`VehAvailRate`** + **`GetExtraHireItems`** | Rates come back with availability; extras listed separately. |
-| `updateQuote` | **`VehModify`** / **`VehAddExtra`** | Change pax, attach a note, add extras. |
-| `book` | **`VehRes`** (`OTA_VehResRQ/RS`) | Creates the reservation; can auto-return a confirmation. |
-| (retrieve) | **`VehRetRes`** | Retrieve an existing reservation. |
-| `cancel` | **`VehCancel`** | Cancel a reservation. |
+| `createQuote` | **`VehAvailRate`** + **`VehRes`**(`ReserveType="Quote"`) + **`GetExtraHireItems`** | Price from `VehAvailRate` (grossed up); `VehRes(Quote)` returns the `ConfID` (→ `reservationReference`); extras listed separately. |
+| `updateQuote` | **`VehAddExtra`** / **`VehModify`** | Add extras (`VehAddExtra`); change dates/locations/pax/note (`VehModify`). |
+| `book` | **`VehModify`** (`ModifyType="Book"`) | ⚠️ **Not `VehRes`.** Promotes the existing quote's `ConfID` → Confirmed (the quote's `AvailableVehicleId` has expired by book time). |
+| `getReservation` | **`VehRetRes`** | Retrieve the full priced reservation + `Status`. |
+| `cancel` | **`VehCancel`** | Cancel a reservation by `ConfID`. |
 
 ## VehAvailRate — availability + rates (search & quote)
 
 One call does search *and* pricing.
 
 - **Dates are date-only.** `PickUpDateTime` / `ReturnDateTime` are `yyyy-mm-ddThh:mm:ss`, but **the time component is ignored by design** ("to keep consistency with the Motek App"). This is the key contrast with RCM, where time moves pricing and we maintain a probe-time workaround — THL needs none of that.
-  <Note>The "NEW API Technical Documentation" (Nov 2026) lists an optional **"targeted date and time (exact time) search"** under VehAvailRate's *Other Features*. If real, THL now *can* search by exact time — verify on staging whether it's opt-in and whether it moves pricing (as RCM's does) before relying on date-only.</Note>
+  <Note>The PDF documents an opt-in **exact-time availability search** via **`ExactTimeInd="true"`** on `VehAvailRate` — so THL *can* search by exact time when asked. Verify on staging whether it moves pricing (as RCM's does) before relying on date-only. This is a *search* lever; `VehRes`/`VehModify` state the time is ignored too (their own param tables), but confirm whether reservation creation actually discards the agent's chosen time rather than just not pricing on it.</Note>
 - **Locations** are Motek branch codes (`LocationCode` + `CodeContext`), e.g. `AKL` — see Appendix B.
 - **Rate status** — `Status=Available` (net) or `Status=Gross`.
 
@@ -73,25 +73,33 @@ Lists the extra-hire items available for a quote (`sAvailabilityRef`) or an exis
 
 **Empty is sometimes correct.** Products are **brand-scoped**: the mainstream brands (maui, Britz, Mighty, Apollo, MightyLITE) carry the Value/Platinum Pack and extras; budget sub-brands (e.g. a `DeLITE` with `Code=""`) carry **none**, so an empty menu for one of those is genuine, not a request bug. When debugging an empty response, re-test against a known-good brand (Maui) before assuming the request is wrong.
 
-## VehRes — create the reservation (book)
+## VehRes — create the reservation (quote / hold / book)
 
-Creates the booking and can **auto-return a confirmation** on create. This is the `book` step.
+Creates a reservation from a **fresh `AvailableVehicleId`** + customer, in the status set by `TPA_Extensions ReserveType` — `Quote` (Quotation, rate held 7 days), `Hold` (Provisional, rate + availability held 48h), or `Book` (Confirmed). `createQuote` uses `ReserveType="Quote"`.
 
 <Note>
   **`VehRes(Quote)` returns a LEAN response — a `ConfID`, no price (confirmed on sandbox, 2026-11-30).** A `ReserveType="Quote"` call returns `<Success/>` + `<VehReservation>` with the echoed customer, dates/locations, and a `<ConfID Type="1" ID="XSE230884/1"/>` — but **no `RentalRate`/`VehicleCharge`/`TotalCharge`**. So `createQuote` takes its **price from `VehAvailRate`** (grossed up via the CMS margin, exactly like search) and uses `VehRes(Quote)` only for the `ConfID` (→ `reservationReference`). `ConfID` format: letters + digits + `/` + line, e.g. `XSE230884/1`.
 </Note>
 
-**Payment is agent-on-account** — settled off-API, not captured through the booking call. The API's job is **quote and book only**: there is no Jucy-style Stripe payment link to generate or reconcile. `VehRes` creates the reservation against the agent account; billing happens outside TransportSOA.
+**Payment is agent-on-account** — settled off-API, not captured through the booking call. The API's job is **quote and book only** (no Provisional in our flow — parity with RCM/Jucy): there is no Jucy-style Stripe payment link. Billing happens outside TransportSOA.
 
-## VehModify / VehAddExtra — amend
+## VehModify — amend **and** book
 
-- **`VehModify`** — change an existing booking: number of adults/children, attach a note. Documented validation rules govern what may change.
-- **`VehAddExtra`** — add extra-hire items to an existing booking.
+`VehModify` does double duty, keyed by `ConfID`:
+
+- **Amend** — change dates, locations, pax (`THL_NoOfAdults/Children/Infants`) or attach a note.
+- **Book (confirm)** — **`ModifyType="Book"` is the `book` step**: it promotes a Quotation/Provisional reservation to **Confirmed**. We use this (not a fresh `VehRes`) because by book time the quote's `AvailableVehicleId` has expired. `VehModify` **requires `VehRentalCore`** (dates + locations), so book first does a `VehRetRes` to read the reservation's current segment, then resends it with `ModifyType="Book"`.
+
+`VehModify`/`VehAddExtra` reject a reservation in **internal draft** or with **Self Check-In completed**, and anything inside the **48-hour-before-pickup cutoff**.
+
+## VehAddExtra — add extras to a reservation
+
+Attaches extra-hire items (codes from `GetExtraHireItems`) to an existing reservation by `ConfID` — the `updateQuote` extras path. Each `SpecialEquipPref` needs `PreferLevel="Only"`.
 
 ## VehRetRes / VehCancel — retrieve & cancel
 
-- **`VehRetRes`** — retrieve a reservation (confirmation lookup).
-- **`VehCancel`** — cancel a reservation. Confirm cancellation-fee / window semantics against staging before relying on them.
+- **`VehRetRes`** — retrieve the full **priced** reservation, its live `Status` (`Quotation`/`Provisional`/`Confirmed`) and `ExpireDate`, and the depot address + hours. The `getReservation` source, and the dates/locations source for `book`. ⚠️ Its `ConfID` puts the reference in the **`Type`** attribute, not `ID` (see [Calls & responses](/api-reference/thl/responses)).
+- **`VehCancel`** — cancel by `ConfID`; returns the **fee actually charged**.
 
 ## What this means for a TransportSOA build
 

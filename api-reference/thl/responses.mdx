@@ -4,39 +4,58 @@ description: "THL Aurora OTA end to end: the order you call the messages in, how
 ---
 
 <Note>
-Grounded in THL's "NEW API Technical Documentation" sample payloads (Nov 2026). Still **scoping, not confirmed by a live call** — field names and shapes are from THL's own samples; confirm on staging. Credentials, ids and prices are illustrative.
+**Self-contained reference** — the per-operation **request** and **response** parameter libraries below are transcribed from THL's *API Technical Documentation* (the 82-page PDF), so a build should not need to return to it. Request/response samples marked **(sandbox-confirmed)** were additionally verified against a live staging call (2026-11-30); the rest are THL's own documented samples — treat shapes as authoritative but confirm any marked field on staging. Credentials, ids and prices are illustrative.
 </Note>
 
-Every call is a SOAP envelope to `…/xml`, authenticated with the `x-api-key` header (see [Introduction](/api-reference/thl/introduction)). The messages chain by **two ids**:
+Every call is a SOAP envelope to `…/xml`, authenticated with the `x-api-key` header, and carries a `<POS>` block (`Source` → `RequestorID Type="22"`) — see [Introduction](/api-reference/thl/introduction) for the shared transport. The messages chain by **two ids**:
 
-- **`AvailableVehicleId`** — a GUID returned per vehicle by `VehAvailRate`. It's the handle you book.
-- **`ConfID`** — the booking reference returned by `VehRes` (e.g. `DIT348644/1`). It's the handle for everything after booking.
+- **`AvailableVehicleId`** — a GUID returned per vehicle by `VehAvailRate`. ⚠️ **It expires** with its search session (`VehRes`/`GetExtraHireItems` against a stale one return *"Your search has expired. Please restart your search to continue."*). It is only good for the first reservation call.
+- **`ConfID`** — the reservation reference returned by `VehRes` (e.g. `XSE230884/1`). ⚠️ **This is the durable handle** — it persists for the life of the reservation and keys *every* later call (`GetExtraHireItems`, `VehAddExtra`, `VehModify`, `VehRetRes`, `VehCancel`). A quote can therefore sit for days and still be amended/booked by its `ConfID`.
 
 ## Call order
 
 ```
-VehAvailRate ──▶ (AvailableVehicleId)
+VehAvailRate ──▶ (AvailableVehicleId, ephemeral)
      │
-     ├──▶ GetExtraHireItems   (optional: list insurance + extras for the quote)
+     ├──▶ GetExtraHireItems   (list insurance + extras: sAvailabilityRef now, or ConfID later)
      │
      ▼
-  VehRes  ──▶ (ConfID)        ← book, using AvailableVehicleId + customer
+  VehRes(ReserveType) ──▶ (ConfID, durable)   ← create: Quote | Hold | Book
      │
-     ├──▶ VehAddExtra         (optional: add extras to the booking)
-     ├──▶ VehModify           (optional: change pax / add a note)
-     ├──▶ VehRetRes           (retrieve the full reservation)
-     └──▶ VehCancel           (cancel; returns the fee charged)
+     ├──▶ VehAddExtra         (add extras to the reservation, by ConfID)
+     ├──▶ VehModify           (change dates/locations/pax, OR ModifyType="Book" to CONFIRM, by ConfID)
+     ├──▶ VehRetRes           (retrieve the full reservation, by ConfID)
+     └──▶ VehCancel           (cancel, by ConfID; returns the fee charged)
 ```
 
 | # | Call | You send | You get back (the handle) |
 |---|---|---|---|
 | 1 | **`VehAvailRate`** | dates, locations, brand/berth filters | vehicles + rates, each with an **`AvailableVehicleId`** |
-| 2 | **`GetExtraHireItems`** | `sAvailabilityRef` *or* `BookingReference` | insurance + extra-hire products |
-| 3 | **`VehRes`** | `AvailableVehicleId` + customer | the booking + its **`ConfID`** |
-| 4 | **`VehAddExtra`** | `ConfID` + product code(s) | updated booking |
-| 5 | **`VehModify`** | `ConfID` + changes | updated booking |
-| 6 | **`VehRetRes`** | `ConfID` | the full reservation |
+| 2 | **`GetExtraHireItems`** | `sAvailabilityRef` *or* `BookingReference` (=`ConfID`) | insurance + extra-hire products |
+| 3 | **`VehRes`** | `AvailableVehicleId` + customer + `ReserveType` | the reservation + its **`ConfID`** |
+| 4 | **`VehAddExtra`** | `ConfID` + product code(s) | updated reservation |
+| 5 | **`VehModify`** | `ConfID` + dates/locations (+ `ModifyType`) | updated reservation (`ModifyType="Book"` ⇒ **confirmed**) |
+| 6 | **`VehRetRes`** | `ConfID` | the full reservation (priced, with `Status` + `ExpireDate`) |
 | 7 | **`VehCancel`** | `ConfID` | the **cancellation fee** charged |
+
+<Warning>
+**`book` is `VehModify`, not `VehRes`.** `VehRes` *creates* a reservation (in Quote/Hold/Book status) and needs a **fresh** `AvailableVehicleId`. To confirm a quote that has sat for a while — the usual TDMS path (`createQuote` → add extras → book-by-`quoteId` days later) — the `AvailableVehicleId` is long expired, so you **cannot** re-`VehRes`. Instead promote the existing reservation with **`VehModify` `ModifyType="Book"`** keyed by its `ConfID`. `VehModify` requires `VehRentalCore` (dates + locations), so fetch them first with `VehRetRes` if you don't hold them.
+</Warning>
+
+## Reservation lifecycle & status
+
+A reservation is created by `VehRes` in one of three statuses (set by `TPA_Extensions ReserveType`), and `VehModify` moves it between them (via `ModifyType`). The request value and the stored status differ:
+
+| Request value (`ReserveType` / `ModifyType`) | Stored status | Holds | Expires after |
+|---|---|---|---|
+| `Quote` | **Quotation** | the **rate** (not availability) | **168 hours (7 days)** |
+| `Hold` | **Provisional** | rate **+ availability** | **48 hours** |
+| `Book` | **Confirmed** | the booking | — |
+
+- **`VehRetRes`** reports the live `Status` (`Quotation`/`Provisional`/`Confirmed`) and the `ExpireDate` (remaining hold hours).
+- ⚠️ **48-hour cutoff.** THL refuses to **create or edit** any reservation **within 48 hours of pickup** — `VehRes`, `VehModify` and `VehAddExtra` all return *"You cannot create or edit a booking within a 48 hours of booking pick up…"*. Surface it; don't swallow it.
+- ⚠️ **`ConfID` attribute swap.** The same reference appears under **different attributes** per message: `VehRes`/`VehModify` emit `<ConfID Type="1" ID="XSE230884/1"/>` (ref in `ID`), but `VehRetRes` emits `<ConfID Type="JFL715002-1" ID="1"/>` (**ref in `Type`**). The separator is also inconsistent — `/` in some responses, `-` in others (`JFL715002-1`). Parse the rental-ref-shaped value whichever attribute holds it; don't assume `ID`.
+- **Amend eligibility.** `VehModify`/`VehAddExtra` reject a reservation that is in **internal draft** mode or has had **Self Check-In (SCI)** completed by the customer (*"Unable to edit this booking…"*).
 
 ---
 
@@ -119,61 +138,292 @@ Keyed to a quote (`sAvailabilityRef`) or a booking (`BookingReference`). This is
 
 Grouped as `ConfigurationProducts` → `Insurance` (coverage products, e.g. `ALLINCHN`, `LR2HR`) and `ExtraHireItems` (e.g. `Drop and Go`).
 
-## 3. `VehRes` — book
+## 3. `VehRes` — create a reservation (quote / hold / book)
 
-Send the `AvailableVehicleId` + customer. Returns the reservation with its **`ConfID`** — the booking reference you keep.
+Creates a reservation from a **fresh** `AvailableVehicleId` + customer, in the status set by `TPA_Extensions ReserveType` (`Quote`/`Hold`/`Book`). Returns the reservation with its **`ConfID`**. `createQuote` uses `ReserveType="Quote"`; to *confirm* later, use `VehModify` (§5), not another `VehRes`.
+
+### Request
+
+**Request Parameter Library** (`OTA_VehResRQ`):
+
+| Element / attribute | Example | Mandatory | Notes |
+|---|---|---|---|
+| `VehRentalCore` `PickUpDateTime` / `ReturnDateTime` | `2024-01-21T09:00:00` | Yes | `yyyy-mm-ddThh:mm:ss`. **Send the agent's real pickup/return times.** THL's param library notes only the **date** drives pricing/availability (the time "is ignored… by design", as in search) — so don't *depend* on the time, but confirm on staging before assuming reservation creation discards it (cf. the exact-time-search feature noted under [VehAvailRate](#1-vehavailrate-availability-rates)). |
+| `PickUpLocation` / `ReturnLocation` `LocationCode` + `CodeContext` | `ADL` | Yes | Motek branch code (Appendix B). |
+| `Customer` → `Primary` `BirthDate` | `1980-01-01` | Yes (PDF) | Lead hirer DOB, `yyyy-mm-dd`. See the sandbox caveat below. |
+| `PersonName` `GivenName` / `Surname` | `Nicole` / `Sample` | Yes | `MiddleName`, `NameTitle` (`Mr`/`Ms`/`Mrs`/`Miss`/`Dr`) optional but recommended. |
+| `Telephone` `PhoneNumber` | `NA` | No | `FormattedInd`/`DefaultInd` = `false`. |
+| `Email` (element text) + `DefaultInd` | `nicole.sample@thlonline.com` | No | The address is the **element text**, not a `Value` attribute — the PDF's param table labels the field "Value", but its own sample (and our capture) put it in the element body: `<Email DefaultInd="false">…</Email>`. |
+| `Address` (`StreetNmbr`,`BldgRoom`,`AddressLine`×2,`CityName`,`PostalCode`,`County`) | `NA` | Yes (PDF) | Postal address block; **pass `NA`** in each when you have no data. See the sandbox caveat below. |
+| `CitizenCountryName` `Code` | `NZ` | No | Hirer's country of citizenship. **No licence field exists** (any driver age is accepted). |
+| `SpecialEquipPrefs` → `SpecialEquipPref` `EquipType` + `Quantity` + `PreferLevel` | `EXDRIVER` / `2` / `Only` | No | Inclusive-pack / extra-hire item codes from `GetExtraHireItems`. **`PreferLevel="Only"` is mandatory** on each. Quantity ≤ `MaxQuantity`, > 0. |
+| `TPA_Extensions` `ReserveType` | `Quote` | — | `Book`→Confirmed, `Hold`→Provisional, `Quote`→Quotation. |
+| `TPA_Extensions` `THL_NoOfAdults` / `THL_NoOfChildren` / `THL_NoOfInfants` | `1` | Adults: Yes | Pax counts. |
+| `TPA_Extensions` → `AvailableVehicleId` | `514bf945-…` | **Yes** | The GUID from `VehAvailRate` — **must be fresh/unexpired**. |
+| `TPA_Extensions` → `Notes` | free text | No | ≤ 10 000 chars; attached to the reservation. |
+| `VehResRQInfo` `SmokingAllowed` / `GasPrePay` | `false` | No | — |
+| `VehResRQOptions` `SendConfirmation` | `false` | No | `true` emails THL's confirmation to the agent's preferred contact (only for `ReserveType="Book"`). |
+
+<Note>
+  **"Mandatory" = THL's PDF param library, not necessarily sandbox-enforced.** The 2026-11-30 `VehRes(Quote)` capture **omitted the whole `Address` block and still succeeded** (it sent `BirthDate`, which the connector includes only when known). So for a Quote these flags read as lenient. Treat the table as THL's *stated* requirement and confirm per status before relying on it — a `ReserveType="Book"` (Confirmed) create may enforce more than a Quote. The current connector sends `BirthDate` when supplied and does **not** yet send the `Address` block, so the deployed request does not match the full table.
+</Note>
+
+```xml
+<VehRes xmlns="http://www.thlrentals.com/Aurora/OTA">
+  <OTA_VehResRQ xmlns="http://www.opentravel.org/OTA/2003/05" Target="Test" Version="1" TimeStamp="2024-01-01T00:00:00Z">
+    <POS><Source ISOCountry="AU"><RequestorID Type="22"/></Source></POS>
+    <VehResRQCore Status="Available">
+      <VehRentalCore PickUpDateTime="2024-01-21T09:00:00" ReturnDateTime="2024-01-29T15:00:00">
+        <PickUpLocation LocationCode="ADL" CodeContext="ADL">ADL</PickUpLocation>
+        <ReturnLocation LocationCode="ADL" CodeContext="ADL">ADL</ReturnLocation>
+      </VehRentalCore>
+      <Customer>
+        <Primary BirthDate="1980-01-01">
+          <PersonName><GivenName>Nicole</GivenName><Surname>Sample</Surname><NameTitle>Mrs</NameTitle></PersonName>
+          <Telephone PhoneNumber="NA" FormattedInd="false" DefaultInd="false"/>
+          <Email DefaultInd="false">nicole.sample@thlonline.com</Email>
+          <Address FormattedInd="false" DefaultInd="false">
+            <StreetNmbr PO_Box="NA"/><BldgRoom>NA</BldgRoom>
+            <AddressLine>NA</AddressLine><AddressLine>NA</AddressLine>
+            <CityName>NA</CityName><PostalCode>NA</PostalCode><County/>
+          </Address>
+          <CitizenCountryName DefaultInd="false" Code="NZ"/>
+        </Primary>
+      </Customer>
+      <SpecialEquipPrefs>
+        <SpecialEquipPref EquipType="EXDRIVER" Quantity="2" PreferLevel="Only"/>
+      </SpecialEquipPrefs>
+      <TPA_Extensions ReserveType="Quote" THL_NoOfAdults="1" THL_NoOfChildren="0" THL_NoOfInfants="0">
+        <AvailableVehicleId>514bf945-1c0e-4d5b-9439-ae9367561a9e</AvailableVehicleId>
+        <Notes>Customer requested airport shuttle.</Notes>
+      </TPA_Extensions>
+    </VehResRQCore>
+    <VehResRQInfo SmokingAllowed="false" GasPrePay="false"><Reference Type="1" ID_Context="agent" ID="NA"/></VehResRQInfo>
+    <VehResRQOptions SendConfirmation="false"/>
+  </OTA_VehResRQ>
+</VehRes>
+```
+
+### Response
+
+<Note>
+  **`VehRes(Quote)` returns a LEAN response — a `ConfID`, no price (sandbox-confirmed, 2026-11-30).** A `ReserveType="Quote"` call returns `<Success/>` + `<VehReservation>` with the echoed customer, dates/locations, and a `<ConfID Type="1" ID="XSE230884/1"/>` — but **no `RentalRate`/`VehicleCharge`/`TotalCharge`**. So `createQuote` takes its **price from `VehAvailRate`** (grossed up via the CMS margin, like search) and uses `VehRes(Quote)` only for the `ConfID` (→ `reservationReference`). `ConfID` format: letters + digits + `/` + line, e.g. `XSE230884/1`.
+</Note>
 
 | Field | Example | Meaning |
 |---|---|---|
-| **`ConfID`** `ID` | `DIT348644/1` | **Booking reference.** Handle for all later calls. |
+| **`ConfID`** `ID` | `XSE230884/1` | **Reservation reference.** Handle for all later calls (ref in `ID` here). |
 | `Customer` → `PersonName` | `Nicole Sample` (`Mrs`) | The lead customer echoed back. |
-| `VehSegmentCore` → `VehRentalCore` | dates + `LocationCode` | The confirmed rental segment. |
-| `Vehicle` | `VehMakeModel`, `VehClass` | The booked vehicle. |
+| `VehSegmentCore` → `VehRentalCore` | dates + `LocationCode` | The rental segment. |
+| `Vehicle` | `VehMakeModel` (`Code=""` empty), `VehClass` | The reserved vehicle. |
 
 ```xml
-<VehReservation>
-  <Customer><Primary><PersonName>
-    <GivenName>Nicole</GivenName><Surname>Sample</Surname><NameTitle>Mrs</NameTitle>
-  </PersonName></Primary></Customer>
-  <VehSegmentCore>
-    <ConfID Type="1" ID="DIT348644/1"/>
-    <VehRentalCore PickUpDateTime="2024-02-01T14:00:00" ReturnDateTime="2024-02-14T12:00:00">
-      <PickUpLocation LocationCode="LCY" CodeContext="London">GB</PickUpLocation>
-    </VehRentalCore>
-    <Vehicle><VehType VehicleCategory="V2"/><VehClass Size="4"/>
-      <VehMakeModel Name="Voyager - 4 berth motorhome with rear island bed" Code=""/></Vehicle>
-  </VehSegmentCore>
-</VehReservation>
+<VehResRSCore>
+  <VehReservation>
+    <Customer><Primary><PersonName>
+      <GivenName>Nicole</GivenName><Surname>Sample</Surname><NameTitle>Mrs</NameTitle>
+    </PersonName></Primary></Customer>
+    <VehSegmentCore>
+      <ConfID Type="1" ID="XSE230884/1"/>
+      <VehRentalCore PickUpDateTime="2024-02-01T14:00:00" ReturnDateTime="2024-02-14T12:00:00">
+        <PickUpLocation LocationCode="ADL" CodeContext="ADL">AU</PickUpLocation>
+      </VehRentalCore>
+      <Vehicle><VehType VehicleCategory="V2"/><VehClass Size="4"/>
+        <VehMakeModel Name="Voyager - 4 berth motorhome with rear island bed" Code=""/></Vehicle>
+    </VehSegmentCore>
+  </VehReservation>
+</VehResRSCore>
 ```
 
-<Note>Payment is **agent-on-account** — `VehRes` creates the booking against the account; there's no payment capture or Stripe link. The `PaymentRules` on availability describe the deposit/balance split, settled off-API.</Note>
+<Note>Payment is **agent-on-account** — `VehRes` creates the reservation against the account; there's no payment capture or Stripe link. The `PaymentRules` on availability describe the deposit/balance split, settled off-API.</Note>
 
-## 4–5. `VehAddExtra` / `VehModify` — amend
+## 4. `VehAddExtra` — attach extras
 
-Both take the `ConfID` and return the updated reservation (note these respond with `Version="0"`).
+Attaches extra-hire items (codes from `GetExtraHireItems`) to an existing reservation, keyed by `ConfID`. Rejects a reservation in **internal draft** or with **SCI completed**.
 
-- **`VehAddExtra`** — attach extra-hire items (from `GetExtraHireItems`) to the booking.
-- **`VehModify`** — change number of adults/children, attach a note. Documented validation rules govern what may change.
+### Request
+
+| Element / attribute | Example | Mandatory | Notes |
+|---|---|---|---|
+| `VehAddExtraRQCore` → `UniqueID` `Type` + `ID` | `NA` / `ZZV626756/1` | Yes | `ID` = the `ConfID`; `Type="NA"`. |
+| `SpecialEquipPrefs` → `SpecialEquipPref` `EquipType` + `Quantity` + `PreferLevel` | `TOAST` / `1` / `Only` | Yes | Only codes returned by `GetExtraHireItems` are accepted. `PreferLevel="Only"` mandatory; `Quantity` ≤ `MaxQuantity`, > 0. Multiple items allowed. |
+
+```xml
+<VehAddExtra xmlns="http://www.thlrentals.com/Aurora/OTA">
+  <OTA_VehAddExtraRQ xmlns="http://www.opentravel.org/OTA/2003/05" Version="0" TimeStamp="2024-01-01T00:00:00Z">
+    <POS><Source ISOCountry="AU"><RequestorID Type="22"/></Source></POS>
+    <VehAddExtraRQCore>
+      <UniqueID Type="NA" ID="ZZV626756/1"/>
+      <SpecialEquipPrefs>
+        <SpecialEquipPref EquipType="TOAST" Quantity="1" PreferLevel="Only"/>
+      </SpecialEquipPrefs>
+    </VehAddExtraRQCore>
+  </OTA_VehAddExtraRQ>
+</VehAddExtra>
+```
+
+Returns `OTA_VehAddExtraRS` → `VehAddExtraRSCore` with the updated reservation (`Version="0"`).
+
+## 5. `VehModify` — modify **and** confirm
+
+Updates a reservation's **status, dates, locations, pax or note**, keyed by `ConfID`. `ModifyType` is the target status, so **`ModifyType="Book"` is how you confirm** (Quotation/Provisional → Confirmed) — this is the `book` step. `VehRentalCore` (dates + locations) is **mandatory**, so resend the reservation's current segment (from `VehRetRes`) even when only flipping status. Rejects **internal draft** / **SCI-completed** reservations, and anything within the **48-hour cutoff**.
+
+### Request
+
+| Element / attribute | Example | Mandatory | Notes |
+|---|---|---|---|
+| `VehModifyRQCore` `Status` + `ModifyType` | `Available` / `Book` | `ModifyType`: Yes | `ModifyType` ∈ `Quote`/`Hold`/`Book` = target status. |
+| `UniqueID` `Type` + `ID` | `1` / `HRF500441/1` | Yes | `ID` = the `ConfID`; `Type="1"`. |
+| `VehRentalCore` `PickUpDateTime` / `ReturnDateTime` | `2024-03-10T08:00:00` | Yes | Current or new dates. |
+| `PickUpLocation` / `ReturnLocation` `LocationCode` + `CodeContext` | `AKL` | Yes | Current or new branch. |
+| `TPA_Extensions` `THL_NoOfAdults` / `THL_NoOfChildren` / `THL_NoOfInfants` | `2` / `1` / `1` | No | Children + infants are combined in Motek. |
+| `TPA_Extensions` → `Notes` | free text | No | ≤ 10 000 chars. |
+| `VehModifyRQOptions` `SendConfirmation` | `true` | No | Emails confirmation on modify. |
+| `Slot` / `SlotId` / `IsModified` | `0` / `true` | No | Carried as in the sample (`Slot` not in use). |
+
+```xml
+<VehModify xmlns="http://www.thlrentals.com/Aurora/OTA">
+  <OTA_VehModifyRQ xmlns="http://www.opentravel.org/OTA/2003/05" Target="Test" Version="0" TimeStamp="2024-01-01T00:00:00Z">
+    <POS><Source ISOCountry="AU"><RequestorID Type="22"/></Source></POS>
+    <VehModifyRQCore Status="Available" ModifyType="Book">
+      <UniqueID Type="1" ID="HRF500441/1"/>
+      <VehRentalCore PickUpDateTime="2024-03-10T08:00:00" ReturnDateTime="2024-03-25T16:00:00">
+        <PickUpLocation LocationCode="AKL" CodeContext="Auckland Airport">NZ</PickUpLocation>
+        <ReturnLocation LocationCode="AKL" CodeContext="Auckland Airport">NZ</ReturnLocation>
+      </VehRentalCore>
+      <TPA_Extensions THL_NoOfAdults="2" THL_NoOfChildren="1" THL_NoOfInfants="1">
+        <Notes>Customer requested airport shuttle.</Notes>
+      </TPA_Extensions>
+    </VehModifyRQCore>
+    <VehModifyRQOptions SendConfirmation="true"/>
+    <Slot/><SlotId>0</SlotId><IsModified>true</IsModified>
+  </OTA_VehModifyRQ>
+</VehModify>
+```
+
+### Response
+
+`OTA_VehModifyRS` → `VehModifyRSCore ModifyStatus="Modified"` → `VehReservation` with the `ConfID`, the (possibly changed) segment, the vehicle, and `PaymentRules`.
+
+```xml
+<VehModifyRSCore ModifyStatus="Modified">
+  <VehReservation>
+    <Customer><Primary><PersonName><GivenName>Nicole</GivenName><Surname>Sample</Surname></PersonName></Primary></Customer>
+    <VehSegmentCore>
+      <ConfID Type="1" ID="HRF500441-1"/>
+      <VehRentalCore PickUpDateTime="2024-03-10T08:00:00" ReturnDateTime="2024-03-25T16:00:00">
+        <PickUpLocation LocationCode="AKL" CodeContext="Auckland Airport">NZ</PickUpLocation>
+        <ReturnLocation LocationCode="AKL" CodeContext="Auckland Airport">NZ</ReturnLocation>
+      </VehRentalCore>
+      <VehSegmentInfo><PaymentRules><PaymentRule Amount="0" RuleType="2"/></PaymentRules></VehSegmentInfo>
+    </VehSegmentCore>
+  </VehReservation>
+</VehModifyRSCore>
+```
 
 ## 6. `VehRetRes` — retrieve
 
-Takes the `ConfID`; returns the **fullest record** — customer, vendor, segment, vehicle, and the full `RentalRate` (incl. `RateDistance Unlimited="true"`, charges, `DecimalPlaces`). It also carries the depot **`Address`** and **`OperationSchedules`** (office/operation hours) for the location — the one place THL returns depot hours, since there's no standalone list-locations call.
+Takes the `ConfID`; returns the **fullest record** — customer, vendor, segment, vehicle, the full `RentalRate` (per-charge breakdown + taxes), the live **`Status`** and **`ExpireDate`**, and the depot **`Address`** + **`OperationSchedules`** (the one place THL returns depot hours). Only **non-cancelled** reservations can be retrieved.
+
+### Request
+
+The `UniqueID` carries the `ConfID` (`Type="NA"`). The `PersonName`→`Surname` element and the `TPA_Extensions` stubs (`Package`/`Status`/`Agent`/`AgentRef`) **must be present in the payload** even though their values are optional (pass `NA`/empty).
+
+| Element / attribute | Example | Mandatory | Notes |
+|---|---|---|---|
+| `UniqueID` `Type` + `ID` | `NA` / `JFL715002-1` | `ID`: Yes | `ID` = the `ConfID`. |
+| `PersonName` → `Surname` | `Sample` | No (element required) | Value optional; the element must be in the payload. |
+| `TPA_Extensions` → `Package`/`Status`/`Agent`/`AgentRef` | `NA` | No (elements required) | Values optional; elements must be present. |
 
 ```xml
-<VehSegmentCore>
-  <ConfID Type="JFL715002-1" ID="1"/>
-  <Vendor CompanyShortName="Hippie Camper" Code="H"/>
-  <VehRentalCore PickUpDateTime="2024-01-21T09:00:00" ReturnDateTime="2024-01-29T15:00:00">
-    <PickUpLocation LocationCode="SYD" CodeContext="Sydney">AU</PickUpLocation>
-  </VehRentalCore>
-  <Vehicle><VehMakeModel Name="Hippie Hitop Camper" Code="AUHIPPYH"/></Vehicle>
-  <RentalRate><RateDistance Unlimited="true" DistUnitName="Mile" VehiclePeriodUnitName="Day"/> … </RentalRate>
-</VehSegmentCore>
+<VehRetRes xmlns="http://www.thlrentals.com/Aurora/OTA">
+  <OTA_VehRetResRQ xmlns="http://www.opentravel.org/OTA/2003/05" Version="0" TimeStamp="2024-01-01T00:00:00Z">
+    <POS><Source ISOCountry="AU"><RequestorID Type="22"/></Source></POS>
+    <VehRetResRQCore>
+      <UniqueID Type="NA" ID="JFL715002-1"/>
+      <PersonName><Surname>Sample</Surname></PersonName>
+      <TPA_Extensions><Package>NA</Package><Status>NA</Status><Agent>NA</Agent><AgentRef>NA</AgentRef></TPA_Extensions>
+    </VehRetResRQCore>
+  </OTA_VehRetResRQ>
+</VehRetRes>
+```
+
+### Response
+
+⚠️ Note the **`ConfID` swap** — here the reference is in `Type`, not `ID`. `RentalRate` carries a `VehicleCharge` per line (the rental, then each added product), each with `Calculation` (unit × quantity) and `Taxes`; `TotalCharge` has `RateTotalAmount` + `EstimatedTotalAmount`. `TPA_Extensions` carries `Package` (rate code), `Status` (`Quotation`/`Provisional`/`Confirmed`), `Agent`, and `ExpireDate` (remaining hold hours).
+
+| Field | Example | Meaning |
+|---|---|---|
+| `ConfID` `Type` (!) | `JFL715002-1` | Reservation reference — **in `Type` here**, `ID="1"`. |
+| `Vendor` `CompanyShortName` / `Code` | `Hippie Camper` / `H` | Brand. |
+| `VehRentalCore` | dates + `LocationCode` | Rental segment. |
+| `RateDistance` `Unlimited` / `DistUnitName` | `true` / `Mile` | Mileage terms. |
+| `VehicleCharge` (rental) `Amount` + `Calculation` + `Taxes` | `1230`, `Day × 9 × 142`, `GST 10%` | Rental charge breakdown. |
+| `VehicleCharge` (per product) `Description` / `Amount` | `Lawn Chair` / `16.8` | One per added extra. |
+| `TotalCharge` `RateTotalAmount` / `EstimatedTotalAmount` | `3079` / `3244` | Vehicle total / incl. products. |
+| `TPA_Extensions` `Status` | `Confirmed` | `Quotation`/`Provisional`/`Confirmed`. |
+| `TPA_Extensions` `ExpireDate` | `168 hours` / `48 hours` | Remaining hold (Quotation/Provisional). |
+| `VehSegmentInfo` → `LocationDetails` `Address` + `OperationSchedules` | branch address + hours | Depot hours (only source). |
+
+```xml
+<VehRetResRSCore>
+  <VehReservation>
+    <Customer><Primary><PersonName><GivenName>Nicole</GivenName><Surname>Sample</Surname></PersonName></Primary></Customer>
+    <VehSegmentCore>
+      <ConfID Type="JFL715002-1" ID="1"/>
+      <Vendor CompanyShortName="Hippie Camper" Code="H"/>
+      <VehRentalCore PickUpDateTime="2024-01-21T09:00:00" ReturnDateTime="2024-01-29T15:00:00">
+        <PickUpLocation LocationCode="SYD" CodeContext="Sydney">AU</PickUpLocation>
+        <ReturnLocation LocationCode="SYD" CodeContext="Sydney">AU</ReturnLocation>
+      </VehRentalCore>
+      <Vehicle><VehType VehicleCategory="V2"/><VehClass Size="2"/>
+        <VehMakeModel Name="Hippie Hitop Camper" Code="AUHIPPYH"/></Vehicle>
+      <RentalRate>
+        <RateDistance Unlimited="true" DistUnitName="Mile" VehiclePeriodUnitName="Day"/>
+        <VehicleCharges>
+          <VehicleCharge CurrencyCode="AUD" TaxInclusive="true" Description="Hippie Hitop Camper" Amount="1230" Purpose="2">
+            <Calculation UnitName="Day" Quantity="9" UnitCharge="142"/>
+            <Taxes><Tax Name="GST" Percentage="10" Amount="111.82"/></Taxes>
+          </VehicleCharge>
+          <VehicleCharge CurrencyCode="AUD" TaxInclusive="true" Description="Lawn Chair" Amount="16.8" Purpose="2">
+            <Calculation UnitName="Fixed" Quantity="1" UnitCharge="16.8"/>
+          </VehicleCharge>
+        </VehicleCharges>
+        <TotalCharge RateTotalAmount="3079" EstimatedTotalAmount="3244" CurrencyCode="AUD"/>
+      </RentalRate>
+      <TPA_Extensions><Package>HIPPIEN</Package><Status>Confirmed</Status><Agent>Demo External Agent</Agent><ExpireDate>168 hours</ExpireDate></TPA_Extensions>
+    </VehSegmentCore>
+  </VehReservation>
+</VehRetResRSCore>
 ```
 
 ## 7. `VehCancel` — cancel
 
-Takes the `ConfID`; returns the **fee actually charged** (not just the ladder).
+Permanently cancels a reservation, keyed by `ConfID`; returns the **fee actually charged** (not just the ladder).
+
+### Request
+
+| Element / attribute | Example | Mandatory | Notes |
+|---|---|---|---|
+| `VehCancelRQCore` `CancelType` | `Cancel` | No | Defaults to `Cancel`. |
+| `UniqueID` `Type` + `ID` | `1` / `CZY121547-1` | `ID`: Yes | `ID` = the `ConfID`; `Type="1"`. |
+| `VehCancelRQInfo` → `TPA_Extensions` → `Reason` | `Customer_request_general` | No | Enum (`Customer_request_*`, `Trade_Partner_*`, `No_show`, `Internal_*`). ⚠️ **THL hard-codes the stored reason as "Trade Partner error" regardless** of what's sent. |
+
+```xml
+<VehCancel xmlns="http://www.thlrentals.com/Aurora/OTA">
+  <OTA_VehCancelRQ xmlns="http://www.opentravel.org/OTA/2003/05">
+    <POS><Source ISOCountry="AU"><RequestorID Type="22"/></Source></POS>
+    <VehCancelRQCore CancelType="Cancel">
+      <UniqueID Type="1" ID="CZY121547-1"/>
+    </VehCancelRQCore>
+    <VehCancelRQInfo>
+      <TPA_Extensions><Reason>Customer_request_general</Reason></TPA_Extensions>
+    </VehCancelRQInfo>
+  </OTA_VehCancelRQ>
+</VehCancel>
+```
+
+### Response
 
 ```xml
 <VehCancelRSCore>
@@ -183,6 +433,34 @@ Takes the `ConfID`; returns the **fee actually charged** (not just the ladder).
     </CancellationFee>
   </CancellationFees>
 </VehCancelRSCore>
+```
+
+---
+
+## Error payloads
+
+Most failures return `<Success/>`'s absence plus one or more `<Error … Code="badRequest" Tag="error"/>` under `<Errors>` (a malformed envelope instead returns a SOAP `<soap:Fault>`). The common ones:
+
+| Scenario | `ShortText` (abridged) | Shape |
+|---|---|---|
+| Reusing an expired `AvailableVehicleId` | *Your search has expired. Please restart your search to continue.* | `Error Code="badRequest"` |
+| Malformed GUID | *Guid should contain 32 digits with 4 dashes…* | `Error Code="Error"` |
+| Bad / missing key | *Status Code: 401; Unauthorized* | `Error Code="Error"` |
+| Empty customer name | *Validation failed: 'Name' must not be empty.* | `Error Code="badRequest"` |
+| Within 48h of pickup | *You cannot create or edit a booking within a 48 hours of booking pick up…* | `Error Code="badRequest"` |
+| Unknown extra product | *Product LR2HRW is not available.* | `Error Code="badRequest"` |
+| Notes > 10 000 chars | *Notes cannot exceed 10000 characters…* | `Error Code="badRequest"` |
+| Zero / negative extra qty | *Quantity of extra hire item must be a positive integer* | `Error Code="badRequest"` |
+| Invalid `ReserveType` | *'Booking' is not a valid value for TransactionActionType.* | SOAP `Fault` |
+| Edit a draft / SCI-completed reservation | *Unable to edit this booking, internal draft / SCI completed…* | `Error Code="badRequest"` |
+
+```xml
+<OTA_VehResRS Target="Test" Version="1" xmlns="http://www.opentravel.org/OTA/2003/05">
+  <Errors>
+    <Error Type="1" ShortText="Your search has expired. Please restart your search to continue." Code="badRequest" Tag="error"/>
+    <Error Type="1" ShortText="Error in VehResService" Code="Error" Tag="Failed to get response(ERROR) from BFF endpoint"/>
+  </Errors>
+</OTA_VehResRS>
 ```
 
 ---
