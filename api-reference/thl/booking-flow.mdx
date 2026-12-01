@@ -107,3 +107,17 @@ Attaches extra-hire items (codes from `GetExtraHireItems`) to an existing reserv
 - **Quote = availability**, so `createQuote` is mostly a projection of the `VehAvailRate` response plus `GetExtraHireItems`.
 - The **effort is the SOAP/XML transport and the login session**, not the flow — see [Introduction](/api-reference/thl/introduction).
 - **Reference data to map:** brands (Appendix B), Motek locations (Appendix B), vehicles + coverage + fee products (Appendix A).
+
+## Connector status (2026-12-01)
+
+The whole flow is **built and live for the TEST agent** (prod TDMS → **sandbox** THL): `createQuote`, `updateQuote`, `book`, `cancel`, `getReservation`.
+
+- **book** = `VehRetRes(ConfID)` → `VehModify(ModifyType="Book")` (promote the quote's `ConfID` → Confirmed — **not** a fresh `VehRes`, whose `AvailableVehicleId` has expired).
+- **getReservation** = `VehRetRes` → the priced reservation (grossed net→gross via the CMS margin, like search), opt-in at the TDMS endpoint via `?source=THL_*`.
+- **updateQuote** = `VehAddExtra` (attach a currently-absent extra) → reprice via `VehRetRes`.
+
+<Warning>
+  **`updateQuote` is deliberately STRICT, single-unit and ADD-ONLY**, because the TDMS→THL contract for selections is not yet pinned. It accepts only a JSON object `{"<code>": 1}` and **fails loud** on everything else it can recognise as unsupported: non-JSON/unknown encoding, `qty 0` (removal), a quantity change or re-selection of an already-present extra, `qty > 1` (unverifiable — THL's charge quantity can be *days*, not an item count), non-integer quantities, and populated `insuranceId`/`extraKmsId`/`numberOfTravelling`/`optionalsFee`. An add is verified by the extra appearing in the re-read reservation.
+
+  **Four open contract questions** block widening it — all need a **real sanitised TDMS `updateQuote` capture** (+ THL amend docs), not more code: (1) the selection **carrier + encoding** (`secondaryProductsAndInsuranceMap` is the only field that can hold THL's string Codes, but its format is undefined); (2) **delta vs full desired-state** — a blank map and a removal-by-*omission* both currently return the unchanged quote; (3) THL's **amend/remove** semantics + a reliable **item-count/pax** field; (4) **concurrency** idempotency. A temporary capture log records what TDMS actually sends, to pin (1).
+</Warning>
