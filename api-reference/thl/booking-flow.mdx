@@ -71,7 +71,7 @@ Lists the extra-hire items available for a quote (`sAvailabilityRef`) or an exis
 </THL_getExtraHireItems>
 ```
 
-**Empty is sometimes correct.** Products are **brand-scoped**: the mainstream brands (maui, Britz, Mighty, Apollo, MightyLITE) carry the Value/Platinum Pack and extras; budget sub-brands (e.g. a `DeLITE` with `Code=""`) carry **none**, so an empty menu for one of those is genuine, not a request bug. When debugging an empty response, re-test against a known-good brand (Maui) before assuming the request is wrong.
+**Empty is sometimes correct — but don't assume it from the vehicle.** An empty `<ConfigurationProducts>` *can* be genuine, but the three request rules above are the far more common cause, so verify the request shape first. **Don't generalize that budget/sub-brand vehicles carry no extras:** a MightyLITE **`DeLITE` (`4YLX`) returned a full menu** — and accepted `DROPANDGOTP` (Drop and Go) via `VehAddExtra` — on sandbox (2026-12-01). When a menu comes back empty, check the double-wrap + `POS` + `AvailableVehicleId` key, then re-test a known-good brand (Maui), before concluding the vehicle genuinely has none.
 
 ## VehRes — create the reservation (quote / hold / book)
 
