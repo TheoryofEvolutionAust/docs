@@ -1,0 +1,140 @@
+---
+title: "CustomLinc API"
+description: "CustomLinc's REST API for ticketing, express transport and membership: the supplier-scoped base URLs, the session token every call carries, the two-stage booking flow, and the rate limits that get IP addresses blocked."
+---
+
+CustomLinc is an enterprise ticketing and reservation platform used by high-volume tourism operators. Its REST API lets you check availability, hold and confirm bookings, take payments, and work with membership and express transport products.
+
+Two roles run through every call:
+
+- a **supplier** is a company whose business runs on CustomLinc — also called a *CustomLinc client*, *subscriber* or *operator*
+- an **agent** is a company selling products on the supplier's behalf
+
+You integrate as an agent against one supplier's environment, with that supplier's permission and their API key.
+
+<Note>
+**Where this sits in our stack.** `CustomLinc` is also a `bookingSystem` value on TDMS fareprices, handled as a **Workflow B** booking system in the [Agent / Reseller API](/api-reference/agent-reseller-booking-system-workflows). That path reaches CustomLinc *through* TDMS and is the one most of our integrations use. This section documents CustomLinc's **own** API, for talking to a supplier environment directly.
+</Note>
+
+## Base URLs
+
+Every endpoint is supplier-scoped: the supplier's path segment sits between the host and the endpoint path, and the API cannot be called without it. Your supplier issues it along with your agent API key.
+
+| Region | Test | Production |
+| --- | --- | --- |
+| Australia and South Pacific | `https://api.customlinc.com.au/<supplier>/test` | `https://api.customlinc.com.au/<supplier>` |
+| New Zealand | `https://api.customlinc.co.nz/<supplier>/test` | `https://api.customlinc.co.nz/<supplier>` |
+| North America and Europe | `https://api.customlinc.com/<supplier>/test` | `https://api.customlinc.com/<supplier>` |
+
+Suppliers may sit on independent databases and be upgraded independently of each other, but the endpoints are routed through CustomLinc's servers, so you do not address a supplier's database directly.
+
+Do all implementation and testing against the **test** environment, and get the supplier to sign off the integration before you are enabled on production.
+
+## Authentication
+
+Every endpoint requires a session, and the token travels in the **request body**, not a header.
+
+1. Call `POST /security/login` with your `agentAPIKey`. The key is unique to you as a vendor *and* to that supplier's environment; the supplier issues it and can revoke it at will.
+2. The response carries an `authToken`. Put it in the body of every subsequent call.
+3. The token **expires 30 minutes after its last use**, not 30 minutes after login. `POST /environment/keepalive` holds an idle session open.
+4. `POST /security/logout` closes the session. One session can serve many bookings, so you do not need a login per booking.
+
+<Warning>
+**Keep the agent API key server-side.** Calling the API from browser JavaScript is acceptable *only* if the `security/login` call happens on a server so the key is never exposed. The `authToken` is the thing the browser may hold.
+</Warning>
+
+## The two-stage booking flow
+
+A booking is created **pending**, which holds inventory, and becomes **confirmed** when payment is confirmed. The hold is supplier-configurable and usually 15–30 minutes; miss it and the booking is cancelled automatically and the seats go back into stock.
+
+<Steps>
+  <Step title="Authenticate">
+    `POST /security/login` — establishes the session described above.
+  </Step>
+  <Step title="Check availability">
+    `POST /product/availability` or `POST /product/categoryavailability`. Mind the call-frequency limits below.
+  </Step>
+  <Step title="Create a pending booking">
+    `POST /booking/booking` for sightseeing/ticketing, `POST /booking/express` for route transport, or `POST /booking/accommodation`. Inventory is now held, on the clock.
+  </Step>
+  <Step title="Take payment from your customer">
+    Through your own payment process, or CustomLinc's — `POST /payment/initialise` returns gateway details, including a `hostUrl` to redirect the customer to for hosted payment pages.
+  </Step>
+  <Step title="Confirm the payment">
+    `POST /payment/confirm`. On success the booking is confirmed automatically and a confirmation email goes out — send it to the **customer's** address, since it carries venue instructions and the barcodes scanned on arrival. `POST /payment/check` reads a payment's status.
+  </Step>
+  <Step title="Close the session">
+    `POST /security/logout`, once you have finished — not after each booking.
+  </Step>
+</Steps>
+
+`POST /booking/abandon` releases a pending booking before the timer runs out.
+
+## Call-frequency limits
+
+Some supplier environments carry enough product that frequent availability checks are not practical. CustomLinc asks you to check no more often than:
+
+| How far ahead you are checking | Maximum frequency |
+| --- | --- |
+| A month or more | Once per day |
+| A week or more | Once every 4 hours |
+| Tomorrow to a week | Once every hour |
+| The current day | Once every 5 minutes |
+
+Request no more than **10 days of availability** per call.
+
+<Warning>
+**Excessive calls look like an attack.** CustomLinc restricts or blocks offending IP addresses. Build availability polling against the table above rather than discovering the limit in production.
+</Warning>
+
+## Dates are .NET serialiser format
+
+Dates and timestamps use the C# `DateTime` format produced by .NET's `DataContractJsonSerializer` — for example `/Date(1595030400000)/`, not ISO 8601.
+
+One value is a sentinel: `/Date(-62135596800000)/` is `0001-01-01T00:00:00`, the lowest value a C# `DateTime` allows, and it means **null**. Treat it as an absent date rather than a real one, or you will store bookings in the first century.
+
+## Errors are XML, with HTTP 500
+
+Errors do not follow the JSON responses in this reference. They come back as XML with an HTTP **500** status:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Fault>
+    <errorCode>4</errorCode>
+    <errorItem>SystemException</errorItem>
+    <errorText>Object not found</errorText>
+</Fault>
+```
+
+<Warning>
+**The endpoint pages in this section do not describe this shape.** CustomLinc's specification declares one response per operation and no error responses at all, so a client that only parses the documented JSON will fail on every error. Parse `Fault` as XML on a 500 before you trust any success path.
+</Warning>
+
+## What the specification does and does not tell you
+
+Worth knowing before you read the endpoint pages, because each of these is a gap you will otherwise find at runtime:
+
+- **Every operation declares a single `default` response.** No status codes are given, so the specification does not tell you which status means success.
+- **There are no security definitions.** The `authToken` is an ordinary property on each request body, so nothing in the endpoint pages marks an operation as authenticated. All of them are.
+- **Request bodies are the only parameters.** No endpoint takes a query, path or header parameter. Every operation is a `POST` except `GET /environment/ping`, and `PUT` on three booking and member fields.
+- **Configuration is per supplier.** Channel codes, booking status codes, product category codes and business rules all come from the supplier, not from this reference. Decide with them whether you want the two-stage flow at all.
+
+## Glossary
+
+| Term | Meaning |
+| --- | --- |
+| Supplier | A company running its business on CustomLinc. Also *CustomLinc client*, *subscriber*, *operator*. |
+| Agent | A company selling products on the supplier's behalf. |
+| Sightseeing | Also *ticketing*. CustomLinc's primary module, for products scheduled at set times. |
+| Express | Transport products following a route — a train, bus or point-to-point ferry service. |
+| Two-stage booking | A booking held as `PENDING`, then moved to `CONFIRMED` once payment is confirmed. |
+| Brand | Also *ocb*, or *operating centre brand*. A separate brand within one supplier. |
+
+## Where to ask
+
+- **Configuration, process flow and business rules** — the CustomLinc supplier you are integrating with.
+- **Technical questions and faults** — [api@customlinc.com](mailto:api@customlinc.com).
+
+<Info>
+**Source.** These pages are generated from CustomLinc's own specification, version **2020.07.17**, as supplied to us. Nothing has been added to it: the conversion notes in `openapi/customlinc-api.notes.md` record the repairs the file needed to parse and validate, and the context above is drawn from the specification's own introduction.
+</Info>

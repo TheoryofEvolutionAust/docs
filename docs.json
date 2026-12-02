@@ -11,7 +11,8 @@
       "openapi/tourbuilder-api.openapi.json",
       "openapi/ibis-api.openapi.json",
       "openapi/accomsoa-api.openapi.json",
-      "openapi/transportsoa-api.openapi.json"
+      "openapi/transportsoa-api.openapi.json",
+      "openapi/customlinc-api.openapi.json"
     ]
   },
   "colors": {
@@ -157,6 +158,19 @@
             "openapi": {
               "source": "openapi/transportsoa-api.openapi.json",
               "directory": "api-reference/transportsoa-api"
+            }
+          },
+          {
+            "group": "CustomLinc API",
+            "pages": [
+              "api-reference/customlinc/introduction"
+            ]
+          },
+          {
+            "group": "CustomLinc API endpoints",
+            "openapi": {
+              "source": "openapi/customlinc-api.openapi.json",
+              "directory": "api-reference/customlinc-api"
             }
           }
         ]
