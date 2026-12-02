@@ -4,7 +4,7 @@ description: "THL Aurora OTA's vehicle message set — availability, quote, book
 ---
 
 <Note>
-Conceptual overview of how the THL message set maps onto our contract. For the full **per-field request/response parameter libraries and samples**, see [Calls & responses](/api-reference/thl/responses) — those are transcribed from THL's *API Technical Documentation* so a build shouldn't need the PDF. Search + `VehRes(Quote)` are sandbox-confirmed; book/amend/retrieve shapes are documented, to confirm on staging.
+Conceptual overview of how the THL message set maps onto our contract. For the full **per-field request/response parameter libraries and samples**, see [Calls & responses](/api-reference/thl/responses) — those are transcribed from THL's *API Technical Documentation* so a build shouldn't need the PDF. The **whole chain — search → createQuote → updateQuote → book → cancel — is proven end-to-end on sandbox** (a real TDMS order was booked *and* cancelled, 2026-12-03).
 </Note>
 
 THL uses the standard OpenTravel vehicle message set. Each is a `…RQ`/`…RS` pair in a SOAP body. The flow maps cleanly onto our TransportSOA contract, and search is **closer to Jucy than RCM** — the quote is folded into the availability response, with no multi-call chain and no synthetic probe.
@@ -15,7 +15,7 @@ THL uses the standard OpenTravel vehicle message set. Each is a `…RQ`/`…RS` 
 |---|---|---|
 | `getAvailabilityByCriteria` | **`VehAvailRate`** (`OTA_VehAvailRateRQ/RS`) | Availability **and** rates in one response. |
 | `createQuote` | **`VehAvailRate`** + **`VehRes`**(`ReserveType="Quote"`) + **`GetExtraHireItems`** | Price from `VehAvailRate` (grossed up); `VehRes(Quote)` returns the `ConfID` (→ `reservationReference`); extras listed separately. |
-| `updateQuote` | **`VehAddExtra`** / **`VehModify`** | Add extras (`VehAddExtra`); change dates/locations/pax/note (`VehModify`). |
+| `updateQuote` | **`VehAddExtra`** | Add extras **and** the chosen coverage pack — one `VehAddExtra` per selected code (with its `Quantity`), read from the `secondaryProductsAndInsuranceMap` selection map. |
 | `book` | **`VehModify`** (`ModifyType="Book"`) | ⚠️ **Not `VehRes`.** Promotes the existing quote's `ConfID` → Confirmed (the quote's `AvailableVehicleId` has expired by book time). |
 | `getReservation` | **`VehRetRes`** | Retrieve the full priced reservation + `Status`. |
 | `cancel` | **`VehCancel`** | Cancel a reservation by `ConfID`. |
@@ -108,16 +108,28 @@ Attaches extra-hire items (codes from `GetExtraHireItems`) to an existing reserv
 - The **effort is the SOAP/XML transport and the login session**, not the flow — see [Introduction](/api-reference/thl/introduction).
 - **Reference data to map:** brands (Appendix B), Motek locations (Appendix B), vehicles + coverage + fee products (Appendix A).
 
-## Connector status (2026-12-01)
+## Connector status (2026-12-03) — proven end-to-end
 
-The whole flow is **built and live for the TEST agent** (prod TDMS → **sandbox** THL): `createQuote`, `updateQuote`, `book`, `cancel`, `getReservation`.
+The **full flow is live and proven end-to-end** for the TEST agent (prod TDMS → **sandbox** THL): a real order was booked through `getAvailabilityByCriteria` → `createQuote` → `updateQuote` → `book` (a Completed TDMS order with a voucher) and then **cancelled** via `cancel`. **Go-live remaining:** point THL at its **production host + prod key** (it currently runs on the sandbox host + sandbox key, so every write is guarded to staging).
 
+- **createQuote** = `VehAvailRate` (re-run for a fresh `AvailableVehicleId`) + `VehRes(Quote)` (returns the `ConfID` → `reservationReference`) + `GetExtraHireItems` (offered coverage + extras menu). Price is grossed from `VehAvailRate` via the CMS margin. Agent-on-account, so `agentCommission` = **gross − net** and `agentCommissionRate` = that as an **integer % of gross** (a 1.2 ratio → 17; a real booking showed 13%).
+- **updateQuote** = read the current reservation (`VehRetRes`) → `VehAddExtra` (one `SpecialEquipPref` per selected code, with its `Quantity`) → re-read (`VehRetRes`) to confirm + reprice.
 - **book** = `VehRetRes(ConfID)` → `VehModify(ModifyType="Book")` (promote the quote's `ConfID` → Confirmed — **not** a fresh `VehRes`, whose `AvailableVehicleId` has expired).
 - **getReservation** = `VehRetRes` → the priced reservation (grossed net→gross via the CMS margin, like search), opt-in at the TDMS endpoint via `?source=THL_*`.
-- **updateQuote** = `VehAddExtra` (attach a currently-absent extra) → reprice via `VehRetRes`.
+- **cancel** = `VehCancel(ConfID)` → the fee charged.
+
+<Note>
+  **Booking writes use a longer timeout (45s) than search (15s).** A cold THL sandbox is slow — `VehAddExtra` (which reprices the whole reservation) exceeded 15s on a cold start. Search keeps the short bound so a slow supplier drops out of the fan-out fast; the single, user-initiated booking calls (createQuote/updateQuote/book/cancel) get the longer one.
+</Note>
+
+<Note>
+  **The `updateQuote` selection contract is pinned (from a real TDMS capture, 2026-12-03).** TDMS sends the full selection set in **`secondaryProductsAndInsuranceMap`** — a JSON object `{"<code>": <qty>}` carrying **both** the secondary extras **and** the chosen coverage pack (e.g. `{"CAMPCHAIRTP":2,…,"VALUEPACKP":1}`), with real quantities. The connector reads this single map (so insurance is never double-added), adds each code via `VehAddExtra` with its `Quantity` (**qty > 1 is supported**), and ignores the redundant fields TDMS echoes the same selection in — `optionalsFee` (`[{id,qty}]`, extras only), `insuranceId` (the pack Code), and `extraKmsId`/`numberOfTravelling`. A positive `extraKmsId` is refused (THL has no extra-km product); `qty ≤ 0` (a removal) is refused, since `VehAddExtra` only adds.
+</Note>
 
 <Warning>
-  **`updateQuote` is deliberately STRICT, single-unit and ADD-ONLY**, because the TDMS→THL contract for selections is not yet pinned. It accepts only a JSON object `{"<code>": 1}` and **fails loud** on everything else it can recognise as unsupported: non-JSON/unknown encoding, `qty 0` (removal), a quantity change or re-selection of an already-present extra, `qty > 1` (unverifiable — THL's charge quantity can be *days*, not an item count), non-integer quantities, and populated `insuranceId`/`extraKmsId`/`numberOfTravelling`/`optionalsFee`. An add is verified by the extra appearing in the re-read reservation.
-
-  **Four open contract questions** block widening it — all need a **real sanitised TDMS `updateQuote` capture** (+ THL amend docs), not more code: (1) the selection **carrier + encoding** (`secondaryProductsAndInsuranceMap` is the only field that can hold THL's string Codes, but its format is undefined); (2) **delta vs full desired-state** — a blank map and a removal-by-*omission* both currently return the unchanged quote; (3) THL's **amend/remove** semantics + a reliable **item-count/pax** field; (4) **concurrency** idempotency. A temporary capture log records what TDMS actually sends, to pin (1).
+  **Shape gotcha — TDMS posts some string fields as JSON numbers/Codes**, so the shared request contract had to follow Jackson's scalar coercion or validation 500s *before* the handler runs (each surfaced as `Invalid or missing field: <name>`): `licenseNumber` arrives as a JSON **number** → coerced to a string; `insuranceId` and `optionalsFee[].id` carry THL's **string Codes** → the integer-typed fields were made lenient (RCM/Jucy keep their numeric ids, which still coerce as before; a string id is rejected as a misroute on the RCM path).
 </Warning>
+
+<Note>
+  **The "Expired" badge on a THL cart quote is a TDMS-side concern, not the connector's.** Our quote/reservation response carries no expiry/validity field (nor do Jucy/RCM), so TDMS computes a quote's validity itself — it was defaulting THL's to 0. It does **not** block conversion (a booking still completes). To be fixed in TDMS's provider config for *SOA Transport Connection AU*.
+</Note>
