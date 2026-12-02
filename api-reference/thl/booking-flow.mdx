@@ -4,7 +4,7 @@ description: "THL Aurora OTA's vehicle message set — availability, quote, book
 ---
 
 <Note>
-Conceptual overview of how the THL message set maps onto our contract. For the full **per-field request/response parameter libraries and samples**, see [Calls & responses](/api-reference/thl/responses) — those are transcribed from THL's *API Technical Documentation* so a build shouldn't need the PDF. The **whole chain — search → createQuote → updateQuote → book — is proven end-to-end on sandbox** (a real TDMS order was booked, 2026-12-03); `cancel` is wired, pending a live cancel test.
+Conceptual overview of how the THL message set maps onto our contract. For the full **per-field request/response parameter libraries and samples**, see [Calls & responses](/api-reference/thl/responses) — those are transcribed from THL's *API Technical Documentation* so a build shouldn't need the PDF. The **whole chain — search → createQuote → updateQuote → book → cancel — is proven end-to-end on sandbox** (a real TDMS order was booked *and* cancelled, 2026-12-03).
 </Note>
 
 THL uses the standard OpenTravel vehicle message set. Each is a `…RQ`/`…RS` pair in a SOAP body. The flow maps cleanly onto our TransportSOA contract, and search is **closer to Jucy than RCM** — the quote is folded into the availability response, with no multi-call chain and no synthetic probe.
@@ -110,7 +110,7 @@ Attaches extra-hire items (codes from `GetExtraHireItems`) to an existing reserv
 
 ## Connector status (2026-12-03) — proven end-to-end
 
-The **full flow is live and proven end-to-end** for the TEST agent (prod TDMS → **sandbox** THL): a real order was booked through `getAvailabilityByCriteria` → `createQuote` → `updateQuote` → `book`, producing a Completed TDMS order with a voucher. `cancel` is wired and sandbox-guarded (pending a live cancel test). **Go-live remaining:** point THL at its **production host + prod key** (it currently runs on the sandbox host + sandbox key, so every write is guarded to staging).
+The **full flow is live and proven end-to-end** for the TEST agent (prod TDMS → **sandbox** THL): a real order was booked through `getAvailabilityByCriteria` → `createQuote` → `updateQuote` → `book` (a Completed TDMS order with a voucher) and then **cancelled** via `cancel`. **Go-live remaining:** point THL at its **production host + prod key** (it currently runs on the sandbox host + sandbox key, so every write is guarded to staging).
 
 - **createQuote** = `VehAvailRate` (re-run for a fresh `AvailableVehicleId`) + `VehRes(Quote)` (returns the `ConfID` → `reservationReference`) + `GetExtraHireItems` (offered coverage + extras menu). Price is grossed from `VehAvailRate` via the CMS margin. Agent-on-account, so `agentCommission` = **gross − net** and `agentCommissionRate` = that as an **integer % of gross** (a 1.2 ratio → 17; a real booking showed 13%).
 - **updateQuote** = read the current reservation (`VehRetRes`) → `VehAddExtra` (one `SpecialEquipPref` per selected code, with its `Quantity`) → re-read (`VehRetRes`) to confirm + reprice.
