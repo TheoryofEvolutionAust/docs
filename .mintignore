@@ -9,3 +9,7 @@ drafts/
 # Unused starter API sample
 api-reference/endpoint/
 api-reference/openapi.json
+
+# Spec provenance notes and the conversion script that produces the 3.0 files
+openapi/*.notes.md
+openapi/*-convert.py
