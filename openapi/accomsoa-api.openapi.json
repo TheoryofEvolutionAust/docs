@@ -1753,6 +1753,62 @@
                 },
                 "deprecated": false
             }
+        },
+        "/accommodationapi/v1/properties/{hotelCode}/location-zone": {
+            "post": {
+                "tags": [
+                    "accommodation-controller"
+                ],
+                "summary": "Set the CMS-owned location and zone on a property (any channel)",
+                "operationId": "setLocationZoneUsingPOST",
+                "parameters": [
+                    {
+                        "name": "hotelCode",
+                        "in": "path",
+                        "description": "hotelCode",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequestData_LocationZoneRQ_"
+                            }
+                        }
+                    },
+                    "description": "input",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResponseData_LocationZoneRS_"
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "Created"
+                    },
+                    "401": {
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Property not found"
+                    }
+                },
+                "deprecated": false
+            }
         }
     },
     "servers": [
@@ -2697,6 +2753,12 @@
                         "items": {
                             "$ref": "#/components/schemas/Traveller"
                         }
+                    },
+                    "agency": {
+                        "$ref": "#/components/schemas/AccommodationAgency"
+                    },
+                    "agentID": {
+                        "type": "string"
                     }
                 },
                 "title": "BookRQ"
@@ -2726,6 +2788,9 @@
                         "type": "string"
                     },
                     "telephone": {
+                        "type": "string"
+                    },
+                    "email": {
                         "type": "string"
                     }
                 },
@@ -4862,6 +4927,102 @@
                     }
                 },
                 "title": "ResponseData«boolean»"
+            },
+            "LocationZoneRQ": {
+                "type": "object",
+                "properties": {
+                    "locationId": {
+                        "type": "string"
+                    },
+                    "zoneId": {
+                        "type": "string"
+                    }
+                },
+                "title": "LocationZoneRQ"
+            },
+            "LocationZoneRS": {
+                "type": "object",
+                "properties": {
+                    "apiName": {
+                        "type": "string"
+                    },
+                    "hotelCode": {
+                        "type": "string"
+                    },
+                    "locationId": {
+                        "type": "string"
+                    },
+                    "zoneId": {
+                        "type": "string"
+                    }
+                },
+                "title": "LocationZoneRS"
+            },
+            "RequestData_LocationZoneRQ_": {
+                "type": "object",
+                "properties": {
+                    "agentID": {
+                        "type": "string"
+                    },
+                    "data": {
+                        "$ref": "#/components/schemas/LocationZoneRQ"
+                    },
+                    "site": {
+                        "type": "string"
+                    }
+                },
+                "title": "RequestData«LocationZoneRQ»"
+            },
+            "ResponseData_LocationZoneRS_": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/LocationZoneRS"
+                    },
+                    "errors": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ResponseExtraInformation"
+                        }
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "warnings": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ResponseExtraInformation"
+                        }
+                    }
+                },
+                "title": "ResponseData«LocationZoneRS»"
+            },
+            "AccommodationAgency": {
+                "type": "object",
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "description": "External agency code other parties identify the agency by, e.g. \"POP\". Not the TDMS agent number (that is agentID)."
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "The agency business name, e.g. \"Peterpans Adventure Travel\"."
+                    },
+                    "email": {
+                        "type": "string",
+                        "description": "Agency contact email."
+                    },
+                    "telephone": {
+                        "type": "string",
+                        "description": "Agency contact telephone."
+                    },
+                    "consultant": {
+                        "type": "string",
+                        "description": "The consultant/staff member who made the booking, e.g. \"Bea Howes (Call Centre)\". Not sent as the channel agency name."
+                    }
+                },
+                "title": "AccommodationAgency"
             }
         }
     }
