@@ -1866,7 +1866,7 @@
                 "tags": [
                     "myallocator-channel-manager-controller"
                 ],
-                "summary": "Push a CMS property + its rooms and rate plans into AccomSOA (find-or-create by code then by name; stale rooms deactivated — a non-empty push hard-deletes orphan rooms, an empty push soft-deactivates them). TDMS-credential-gated. NOTE: the body is a RAW CmsDataRequest, not the RequestData«» {agentID,data,site} envelope the other endpoints use.",
+                "summary": "Push a CMS property + its rooms/rate plans into AccomSOA (FULL REPLACEMENT per property). TDMS-credential-gated.",
                 "operationId": "pushDataToAccomUsingPOST",
                 "requestBody": {
                     "content": {
@@ -1903,7 +1903,8 @@
                         "description": "Service unavailable (storage not configured)"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "description": "FULL REPLACEMENT of the property's catalogue. Supplied property metadata OVERWRITES the stored values, and any OMITTED metadata field (hotelName, locationId, zoneId) is CLEARED to null. The `rooms` list is authoritative: rooms are find-or-created by code then by name, and any existing room of the property NOT in the list is removed — a non-empty `rooms` HARD-deletes the orphans, while an EMPTY or OMITTED `rooms` SOFT-deactivates every room (the guard against a blank push wiping a live property). So a minimal body such as {\"hotelCode\":\"X\"} CLEARS the property's metadata and DEACTIVATES all its rooms. Each room is given one 'Adult' rate plan (code `adult_room_code_<roomCode>`). TDMS-credential-gated (X-Client-Id / X-Client-Secret). NOTE: the body is a RAW CmsDataRequest, not the RequestData«» {agentID,data,site} envelope the other endpoints use."
             }
         }
     },
@@ -1970,7 +1971,8 @@
                         "type": "string"
                     },
                     "distanceKm": {
-                        "type": "number"
+                        "type": "number",
+                        "nullable": true
                     }
                 },
                 "title": "AccommodationProperty"
@@ -5156,9 +5158,21 @@
                         "type": "string",
                         "example": "2A1C-10",
                         "description": "nAmC-n1-n2-n3"
+                    },
+                    "filterDirect": {
+                        "type": "boolean",
+                        "description": "When true, excludes HotelBeds (returns direct/channel inventory only)."
                     }
                 },
-                "title": "AvailSearchByGeoRQ"
+                "title": "AvailSearchByGeoRQ",
+                "required": [
+                    "checkin",
+                    "checkout",
+                    "latitude",
+                    "longitude",
+                    "radiusKm",
+                    "travellerMix"
+                ]
             },
             "RequestData_AvailSearchByGeoRQ_": {
                 "type": "object",
@@ -5173,43 +5187,78 @@
                         "type": "string"
                     }
                 },
-                "title": "RequestData«AvailSearchByGeoRQ»"
+                "title": "RequestData«AvailSearchByGeoRQ»",
+                "required": [
+                    "data"
+                ]
             },
             "CmsRoomRequest": {
                 "type": "object",
+                "required": [
+                    "roomCode"
+                ],
                 "properties": {
                     "roomCode": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Room code (required; blank → HTTP 400)."
                     },
                     "name": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Room name; secondary match key so a recoded-but-same-name room is reused, not orphaned."
                     }
                 },
                 "title": "CmsRoomRequest"
             },
             "CmsDataRequest": {
                 "type": "object",
+                "required": [
+                    "hotelCode"
+                ],
                 "properties": {
                     "hotelCode": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Property code (required; stored on api_name=MA)."
                     },
                     "hotelName": {
-                        "type": "string"
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Property display name. OMITTED → stored name CLEARED to null."
                     },
                     "locationId": {
-                        "type": "string"
+                        "type": "string",
+                        "nullable": true,
+                        "description": "CMS location id (→ internal_destination_code). OMITTED → CLEARED to null."
                     },
                     "zoneId": {
-                        "type": "string"
+                        "type": "string",
+                        "nullable": true,
+                        "description": "CMS zone id (→ zone_code). OMITTED → CLEARED to null."
                     },
                     "rooms": {
                         "type": "array",
+                        "description": "Authoritative room list. Rooms not listed are removed; an empty or omitted list DEACTIVATES all rooms.",
                         "items": {
                             "$ref": "#/components/schemas/CmsRoomRequest"
                         }
                     }
                 },
-                "title": "CmsDataRequest"
+                "title": "CmsDataRequest",
+                "example": {
+                    "hotelCode": "FRB001",
+                    "hotelName": "Freedom Rainbow Beach",
+                    "locationId": "AU-QLD-RAINBOW",
+                    "zoneId": "1",
+                    "rooms": [
+                        {
+                            "roomCode": "352128",
+                            "name": "6 Bed Female Dorm"
+                        },
+                        {
+                            "roomCode": "352131",
+                            "name": "6 Bed Mixed Dorm"
+                        }
+                    ]
+                }
             },
             "CMSRatePlanResponse": {
                 "type": "object",
@@ -5230,7 +5279,8 @@
                         "type": "string"
                     },
                     "roomName": {
-                        "type": "string"
+                        "type": "string",
+                        "nullable": true
                     },
                     "ratePlans": {
                         "type": "array",
@@ -5248,13 +5298,16 @@
                         "type": "string"
                     },
                     "hotelName": {
-                        "type": "string"
+                        "type": "string",
+                        "nullable": true
                     },
                     "locationId": {
-                        "type": "string"
+                        "type": "string",
+                        "nullable": true
                     },
                     "zoneId": {
-                        "type": "string"
+                        "type": "string",
+                        "nullable": true
                     },
                     "rooms": {
                         "type": "array",
