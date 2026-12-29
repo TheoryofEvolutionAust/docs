@@ -30,6 +30,9 @@
         {
             "name": "index-controller",
             "description": "Index Controller"
+        },
+        {
+            "name": "myallocator-channel-manager-controller"
         }
     ],
     "paths": {
@@ -1809,6 +1812,99 @@
                 },
                 "deprecated": false
             }
+        },
+        "/accommodationapi/v1/availSearchByGeo": {
+            "post": {
+                "tags": [
+                    "accommodation-controller"
+                ],
+                "summary": "Availability Search Accommodation by Geolocation (point + radius)",
+                "operationId": "availSearchByGeoUsingPOST",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequestData_AvailSearchByGeoRQ_"
+                            }
+                        }
+                    },
+                    "description": "availSearchByGeoInput",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResponseData_Set_AccommodationResult_"
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "Created"
+                    },
+                    "400": {
+                        "description": "Failed"
+                    },
+                    "401": {
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                },
+                "deprecated": false
+            }
+        },
+        "/myallocator/pushDataToAccom": {
+            "post": {
+                "tags": [
+                    "myallocator-channel-manager-controller"
+                ],
+                "summary": "Push a CMS property + its rooms and rate plans into AccomSOA (find-or-create by code then by name; stale rooms deactivated — a non-empty push hard-deletes orphan rooms, an empty push soft-deactivates them). TDMS-credential-gated. NOTE: the body is a RAW CmsDataRequest, not the RequestData«» {agentID,data,site} envelope the other endpoints use.",
+                "operationId": "pushDataToAccomUsingPOST",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CmsDataRequest"
+                            }
+                        }
+                    },
+                    "description": "cmsData",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CMSDataResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad request (invalid JSON, invalid payload, missing hotelCode, or blank roomCode)"
+                    },
+                    "401": {
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "503": {
+                        "description": "Service unavailable (storage not configured)"
+                    }
+                },
+                "deprecated": false
+            }
         }
     },
     "servers": [
@@ -1872,6 +1968,9 @@
                     },
                     "ratingText": {
                         "type": "string"
+                    },
+                    "distanceKm": {
+                        "type": "number"
                     }
                 },
                 "title": "AccommodationProperty"
@@ -5023,6 +5122,148 @@
                     }
                 },
                 "title": "AccommodationAgency"
+            },
+            "AvailSearchByGeoRQ": {
+                "type": "object",
+                "properties": {
+                    "checkin": {
+                        "type": "string",
+                        "example": "yyyy-MM-dd"
+                    },
+                    "checkout": {
+                        "type": "string",
+                        "example": "yyyy-MM-dd"
+                    },
+                    "latitude": {
+                        "type": "number"
+                    },
+                    "longitude": {
+                        "type": "number"
+                    },
+                    "radiusKm": {
+                        "type": "number",
+                        "description": "Search radius in kilometres, (0, 200]."
+                    },
+                    "resultsLimit": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "rooms": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "travellerMix": {
+                        "type": "string",
+                        "example": "2A1C-10",
+                        "description": "nAmC-n1-n2-n3"
+                    }
+                },
+                "title": "AvailSearchByGeoRQ"
+            },
+            "RequestData_AvailSearchByGeoRQ_": {
+                "type": "object",
+                "properties": {
+                    "agentID": {
+                        "type": "string"
+                    },
+                    "data": {
+                        "$ref": "#/components/schemas/AvailSearchByGeoRQ"
+                    },
+                    "site": {
+                        "type": "string"
+                    }
+                },
+                "title": "RequestData«AvailSearchByGeoRQ»"
+            },
+            "CmsRoomRequest": {
+                "type": "object",
+                "properties": {
+                    "roomCode": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "title": "CmsRoomRequest"
+            },
+            "CmsDataRequest": {
+                "type": "object",
+                "properties": {
+                    "hotelCode": {
+                        "type": "string"
+                    },
+                    "hotelName": {
+                        "type": "string"
+                    },
+                    "locationId": {
+                        "type": "string"
+                    },
+                    "zoneId": {
+                        "type": "string"
+                    },
+                    "rooms": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CmsRoomRequest"
+                        }
+                    }
+                },
+                "title": "CmsDataRequest"
+            },
+            "CMSRatePlanResponse": {
+                "type": "object",
+                "properties": {
+                    "rateCode": {
+                        "type": "string"
+                    },
+                    "rateName": {
+                        "type": "string"
+                    }
+                },
+                "title": "CMSRatePlanResponse"
+            },
+            "CMSRoomResponse": {
+                "type": "object",
+                "properties": {
+                    "roomCode": {
+                        "type": "string"
+                    },
+                    "roomName": {
+                        "type": "string"
+                    },
+                    "ratePlans": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CMSRatePlanResponse"
+                        }
+                    }
+                },
+                "title": "CMSRoomResponse"
+            },
+            "CMSDataResponse": {
+                "type": "object",
+                "properties": {
+                    "hotelCode": {
+                        "type": "string"
+                    },
+                    "hotelName": {
+                        "type": "string"
+                    },
+                    "locationId": {
+                        "type": "string"
+                    },
+                    "zoneId": {
+                        "type": "string"
+                    },
+                    "rooms": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CMSRoomResponse"
+                        }
+                    }
+                },
+                "title": "CMSDataResponse"
             }
         }
     }
