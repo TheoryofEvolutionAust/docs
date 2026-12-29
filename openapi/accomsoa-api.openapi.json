@@ -1858,7 +1858,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). The other (Activity/EBS + unmigrated) operations keep the global server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/myallocator/pushDataToAccom": {
@@ -1904,7 +1916,19 @@
                     }
                 },
                 "deprecated": false,
-                "description": "FULL REPLACEMENT of the property's catalogue. Supplied property metadata OVERWRITES the stored values, and any OMITTED metadata field (hotelName, locationId, zoneId) is CLEARED to null. The `rooms` list is authoritative: rooms are find-or-created by code then by name, and any existing room of the property NOT in the list is removed — a non-empty `rooms` HARD-deletes the orphans, while an EMPTY or OMITTED `rooms` SOFT-deactivates every room (the guard against a blank push wiping a live property). So a minimal body such as {\"hotelCode\":\"X\"} CLEARS the property's metadata and DEACTIVATES all its rooms. Each room is given one 'Adult' rate plan (code `adult_room_code_<roomCode>`). TDMS-credential-gated (X-Client-Id / X-Client-Secret). NOTE: the body is a RAW CmsDataRequest, not the RequestData«» {agentID,data,site} envelope the other endpoints use."
+                "description": "FULL REPLACEMENT of the property's catalogue. Supplied property metadata OVERWRITES the stored values, and any OMITTED metadata field (hotelName, locationId, zoneId) is CLEARED to null. The `rooms` list is authoritative: rooms are find-or-created by code then by name, and any existing room of the property NOT in the list is removed — a non-empty `rooms` HARD-deletes the orphans, while an EMPTY or OMITTED `rooms` SOFT-deactivates every room (the guard against a blank push wiping a live property). So a minimal body such as {\"hotelCode\":\"X\"} CLEARS the property's metadata and DEACTIVATES all its rooms. Each room is given one 'Adult' rate plan (code `adult_room_code_<roomCode>`). TDMS-credential-gated (X-Client-Id / X-Client-Secret). NOTE: the body is a RAW CmsDataRequest, not the RequestData«» {agentID,data,site} envelope the other endpoints use.",
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). The other (Activity/EBS + unmigrated) operations keep the global server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         }
     },
@@ -5317,6 +5341,20 @@
                     }
                 },
                 "title": "CMSDataResponse"
+            }
+        },
+        "securitySchemes": {
+            "ClientId": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "X-Client-Id",
+                "description": "TDMS client identifier. Safe to log; paired with X-Client-Secret."
+            },
+            "ClientSecret": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "X-Client-Secret",
+                "description": "TDMS client secret. Never logged."
             }
         }
     }
