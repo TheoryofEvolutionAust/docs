@@ -105,7 +105,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/availSearchByLocationID": {
@@ -153,7 +165,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/availability": {
@@ -201,7 +225,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/book": {
@@ -249,7 +285,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/cancel": {
@@ -297,7 +345,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/directRateCheck": {
@@ -345,7 +405,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/getHotelbedsCountries": {
@@ -393,7 +465,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/getHotelbedsDestinations": {
@@ -441,7 +525,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/initiateRCLoad": {
@@ -489,7 +585,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/loadRichContent/countryName/{countryName}": {
@@ -544,7 +652,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/loadRichContent/destinationId/{destinationId}": {
@@ -599,7 +719,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/loadRichContent/{code}": {
@@ -644,7 +776,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/ping": {
@@ -678,7 +822,13 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/products": {
@@ -744,7 +894,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/properties": {
@@ -809,7 +971,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/properties/{hotelCode}/room-rate-mapping": {
@@ -863,7 +1037,19 @@
                         "description": "Not Found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/activityapi/v1/availSearchByActivityID": {
@@ -1810,7 +1996,19 @@
                         "description": "Property not found"
                     }
                 },
-                "deprecated": false
+                "deprecated": false,
+                "servers": [
+                    {
+                        "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
+                    }
+                ],
+                "security": [
+                    {
+                        "ClientId": [],
+                        "ClientSecret": []
+                    }
+                ]
             }
         },
         "/accommodationapi/v1/availSearchByGeo": {
@@ -1862,7 +2060,7 @@
                 "servers": [
                     {
                         "url": "https://worker-accomsoa-test.websitetravel.workers.dev",
-                        "description": "AccomSOA Worker (test). The other (Activity/EBS + unmigrated) operations keep the global server."
+                        "description": "AccomSOA Worker (test). Activity/EBS and other unmigrated operations keep the global (legacy) server."
                     }
                 ],
                 "security": [
