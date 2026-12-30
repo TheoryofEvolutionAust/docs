@@ -1,7 +1,7 @@
 {
     "openapi": "3.0.0",
     "info": {
-        "description": "AccomSOA API for accommodation, activity, and EBS-related booking workflows.",
+        "description": "AccomSOA API for accommodation, activity, and EBS-related booking workflows.\n\n## Response & error semantics (accommodation API)\n\nMost `/accommodationapi/v1/*` operations return **HTTP 200** with a `ResponseData` envelope — check the **`status`** field in the response body, not the HTTP status:\n\n- `status: 0` — success (payload in `data`).\n- a **non-zero** `status` (known values `-1`, `400`, `404`, `409`, `500`) — an application error **or an unconfirmed outcome**; `data` is null and `errors[]` carries details.\n\nBecause errors come back as HTTP 200, an integration that keys off the HTTP status alone will mistake a failed search, booking or cancellation for a success. Always read `body.status`.\n\n**⚠️ Unknown outcomes:** a non-zero status on a booking or cancellation can mean the supplier call MAY already have succeeded (an unconfirmed outcome, not a definitive failure). **Reconcile with the supplier before retrying** — a blind retry risks a duplicate booking. (For example, a `location-zone` missing property is `status: 404` inside the envelope, not a real HTTP 404.)\n\n**Own conventions (not the envelope):** the public `/ping` returns a raw boolean; authentication failures (HTTP 401), unmatched routes (HTTP 404), and `POST /myallocator/pushDataToAccom` (real HTTP 200/400/401/503 with a raw body) use their own HTTP responses.\n\n**Authentication:** every accommodation endpoint except `/ping` requires the `X-Client-Id` and `X-Client-Secret` headers.",
         "version": "1.0.0",
         "title": "AccomSOA API",
         "contact": {
